@@ -71,7 +71,7 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
     this.publishFault = null
   }
 
-  public async setTargetState(state: number): Promise<number> {
+  public async setTargetState(state: number, options: { restoring?: boolean } = {}): Promise<number> {
     const requestedMode = this.stateName(state)
     if (state === this.targetState && !this.alarmTriggered && !this.armRejected) {
       this.log.debug(`${this.config.name}: ignored duplicate ${requestedMode} request; current state is already ${requestedMode}.`)
@@ -101,7 +101,11 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
           ? ''
           : 's'} could not be resolved: ${missingIds.join(', ')}.`)
       }
-      if (!services.length) {
+      if (!services.length && options.restoring) {
+        // Sensors on a slow bridge may simply not be discovered yet after a restart.
+        // Keep the saved state; onServicesChanged starts monitoring when they appear.
+        this.log.warn(`${this.config.name}: restoring ${requestedMode}, but the configured sensors (${this.config.uniqueIds.join(', ') || 'none configured'}) have not been found yet. They will be monitored once discovered.`)
+      } else if (!services.length) {
         // Arming with nothing to watch would show a protected house that is not.
         // A valid setup always resolves at least one sensor, so refuse and fault.
         this.targetState = SECURITY_DISARMED
@@ -214,7 +218,7 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
       } else if (missing.length) {
         this.log.warn(`${this.config.name}: ${missing.length} of ${this.config.uniqueIds.length} configured sensor${this.config.uniqueIds.length === 1
           ? ''
-          : 's'} were not found and will not be monitored: ${missing.join(', ')}. Check the sensor selection.`)
+          : 's'} were not found yet and are not monitored until discovered: ${missing.join(', ')}. Check the sensor selection if this persists.`)
       }
     } catch (error: any) {
       this.log.warn(`${this.config.name}: could not check configured sensors: ${error?.message || error}`)

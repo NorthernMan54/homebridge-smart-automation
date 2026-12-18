@@ -3,7 +3,7 @@
 ## 0.1.2
 
 - Fix: after Homebridge restarted while the security system was armed and a door was open, the system disarmed but HomeKit still showed the old armed state. HomeKit now always shows the state the system is actually in.
-- The security system now refuses to arm, with a general fault and a warning naming the sensors, when none of its configured sensors can be found (for example after a sensor name change). It also warns at startup about any configured sensors that were not found.
+- The security system now refuses a HomeKit arm request, with a general fault and a warning naming the sensors, when none of its configured sensors can be found (for example after a sensor name change). A saved armed state restored at startup is kept while sensors are still being discovered, and monitored once found. It also warns at startup about configured sensors not found yet.
 
 ## 0.1.1
 

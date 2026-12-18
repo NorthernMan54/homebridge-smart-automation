@@ -41,6 +41,7 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
   private targetState = SECURITY_DISARMED
   private alarmTriggered = false
   private armRejected = false
+  private noSensorsRejected = false
   private readonly bypassed = new Set<string>()
 
   constructor(
@@ -54,6 +55,7 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
     this.publishFault = publishFault || null
     publish(this.targetState)
     this.publishFault?.(SECURITY_NO_FAULT)
+    void this.warnAboutMissingSensors()
     this.unsubscribe = this.accessories.onServicesChanged?.((changedUniqueIds) => {
       const selectedChanges = new Set(this.config.uniqueIds.filter(uniqueId => changedUniqueIds.has(uniqueId)))
       if (selectedChanges.size) {
@@ -78,6 +80,7 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
     this.log.info(`${this.config.name}: received request to change from ${this.stateName(this.targetState)} to ${requestedMode}.`)
     this.alarmTriggered = false
     this.armRejected = false
+    this.noSensorsRejected = false
     this.bypassed.clear()
 
     if (state === SECURITY_DISARMED) {
@@ -97,6 +100,19 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
         this.log.warn(`${this.config.name}: ${missingIds.length} configured sensor${missingIds.length === 1
           ? ''
           : 's'} could not be resolved: ${missingIds.join(', ')}.`)
+      }
+      if (!services.length) {
+        // Arming with nothing to watch would show a protected house that is not.
+        // A valid setup always resolves at least one sensor, so refuse and fault.
+        this.targetState = SECURITY_DISARMED
+        this.armRejected = true
+        this.noSensorsRejected = true
+        this.publishFault?.(SECURITY_GENERAL_FAULT)
+        this.publish?.(SECURITY_DISARMED)
+        this.log.warn(`${this.config.name}: ${requestedMode} rejected; none of the ${this.config.uniqueIds.length} configured sensor${this.config.uniqueIds.length === 1
+          ? ''
+          : 's'} (${this.config.uniqueIds.join(', ') || 'none configured'}) could be found, so nothing would be protected. Check the sensor selection and that Homebridge can read the accessories. Current state remains Disarmed; StatusFault=GENERAL_FAULT.`)
+        return SECURITY_DISARMED
       }
       const openContacts = services.filter(service => service.type === 'ContactSensor' && isSecuritySensorActive(service) === true)
       if (openContacts.length && !this.config.autoBypass) {
@@ -143,7 +159,14 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
         this.log.info(`${this.config.name}: sensor event — ${this.describeSensor(service)}; system=${this.stateName(this.targetState)}.`)
       }
       if (this.targetState === SECURITY_DISARMED) {
-        if (this.armRejected) {
+        if (this.armRejected && this.noSensorsRejected) {
+          if (services.length) {
+            this.armRejected = false
+            this.noSensorsRejected = false
+            this.publishFault?.(SECURITY_NO_FAULT)
+            this.log.info(`${this.config.name}: configured sensors are available again; StatusFault cleared. The system remains Disarmed until another arm request.`)
+          }
+        } else if (this.armRejected) {
           const hasOpenContact = services.some(service => service.type === 'ContactSensor' && isSecuritySensorActive(service) === true)
           if (!hasOpenContact) {
             this.armRejected = false
@@ -179,6 +202,22 @@ export class SecuritySystemRulesEngine implements SmartAutomationMonitor<number>
       }
     } catch (error: any) {
       this.log.warn(`${this.config.name}: could not check security sensors: ${error?.message || error}`)
+    }
+  }
+
+  private async warnAboutMissingSensors(): Promise<void> {
+    try {
+      const resolved = new Set((await this.selectedServices()).map(service => service.uniqueId))
+      const missing = this.config.uniqueIds.filter(uniqueId => !resolved.has(uniqueId))
+      if (!this.config.uniqueIds.length) {
+        this.log.warn(`${this.config.name}: no sensors are configured, so it cannot be armed.`)
+      } else if (missing.length) {
+        this.log.warn(`${this.config.name}: ${missing.length} of ${this.config.uniqueIds.length} configured sensor${this.config.uniqueIds.length === 1
+          ? ''
+          : 's'} were not found and will not be monitored: ${missing.join(', ')}. Check the sensor selection.`)
+      }
+    } catch (error: any) {
+      this.log.warn(`${this.config.name}: could not check configured sensors: ${error?.message || error}`)
     }
   }
 

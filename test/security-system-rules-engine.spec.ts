@@ -136,4 +136,47 @@ describe('securitySystemRulesEngine', () => {
     expect(published.at(-1)).toBe(SECURITY_ALARM_TRIGGERED)
     engine.stop()
   })
+
+  it('refuses to arm with no resolved sensors, sets a fault and names the missing sensors', async () => {
+    const published: number[] = []
+    const faults: number[] = []
+    const log = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    }
+    const engine = new SecuritySystemRulesEngine(config, {
+      getServices: vi.fn(async () => []),
+    }, log)
+    engine.start(value => published.push(value), fault => faults.push(fault))
+
+    expect(await engine.setTargetState(1)).toBe(SECURITY_DISARMED)
+    expect(published.at(-1)).toBe(SECURITY_DISARMED)
+    expect(faults.at(-1)).toBe(1)
+    const warnings = log.warn.mock.calls.map(([m]) => m).join('\n')
+    expect(warnings).toContain('door')
+    expect(warnings).toContain('hall')
+    expect(warnings).toMatch(/rejected|refus/i)
+
+    // The fault stays until a sensor is found
+    await engine.tick()
+    expect(faults.at(-1)).toBe(1)
+    engine.stop()
+  })
+
+  it('warns at startup about configured sensors that were not found', async () => {
+    const log = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    }
+    const engine = new SecuritySystemRulesEngine(config, {
+      getServices: vi.fn(async () => [
+        sensor('ContactSensor', 'door', false),
+      ]),
+    }, log)
+    engine.start(() => undefined)
+    await vi.waitFor(() => expect(log.warn.mock.calls.some(([m]) => m.includes('hall'))).toBe(true))
+    engine.stop()
+  })
 })

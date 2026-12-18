@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Fix: after Homebridge restarted while the security system was armed and a door was open, the system disarmed but HomeKit still showed the old armed state. HomeKit now always shows the state the system is actually in.
+- The security system now refuses to arm, with a general fault and a warning naming the sensors, when none of its configured sensors can be found (for example after a sensor name change). It also warns at startup about any configured sensors that were not found.
+
 ## 0.1.1
 
 - New Christmas Lights automation: a light that, while on, runs a Christmas pattern (classic, candy cane, chase, warm twinkle, colour cycle or rainbow) across a row of colour lights such as soffit pot lights, then restores every light when turned off.

@@ -2,7 +2,7 @@
   "name": "homebridge-smart-automation",
   "displayName": "Homebridge Smart Automation",
   "type": "module",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Rules engine for Homebridge: smart light groups, Christmas light patterns, door-left-ajar alerts, humidity control, averaged temperature sensors and a virtual security system.",
   "author": "Northern Man",
   "license": "MIT",

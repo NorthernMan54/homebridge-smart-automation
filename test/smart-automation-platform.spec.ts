@@ -223,4 +223,79 @@ describe('smartAutomationPlatform', () => {
     ])
     expect(homebridge.registerPlatformAccessories.mock.calls[0].slice(0, 2)).toEqual(['homebridge-smart-automation', 'smart-automation'])
   })
+
+  it('makes HomeKit match a disarm forced by an open door when restoring Away after a restart', async () => {
+    fake.services = [
+      {
+        uniqueId: 'door',
+        type: 'ContactSensor',
+        serviceName: 'Door',
+        serviceCharacteristics: [
+          { type: 'ContactSensorState', value: 1 },
+        ],
+      },
+    ]
+    const homebridge = api()
+    const platform = new SmartAutomationPlatform(log, {
+      smartAutomations: [
+        {
+          id: 'alarm',
+          name: 'alarm',
+          type: 'security-system',
+          uniqueIds: ['door'],
+          autoBypass: false,
+          enabled: true,
+        },
+      ],
+    }, homebridge)
+    const cached = new PlatformAccessory('alarm', 'smart-automation:alarm')
+    cached.context.securitySystemTargetState = 1
+    platform.configureAccessory(cached)
+    homebridge.handlers.didFinishLaunching()
+    await vi.waitFor(() => expect(cached.getService('SecuritySystem')).toBeDefined())
+    const security = cached.getService('SecuritySystem')
+    const target = security.getCharacteristic('SecuritySystemTargetState')
+    const current = security.getCharacteristic('SecuritySystemCurrentState')
+
+    await vi.waitFor(() => expect(current.value).toBe(3))
+    await vi.waitFor(() => expect(target.value).toBe(3))
+    expect(cached.context.securitySystemTargetState).toBe(3)
+  })
+
+  it('restores Away on both characteristics when nothing blocks arming', async () => {
+    fake.services = [
+      {
+        uniqueId: 'door',
+        type: 'ContactSensor',
+        serviceName: 'Door',
+        serviceCharacteristics: [
+          { type: 'ContactSensorState', value: 0 },
+        ],
+      },
+    ]
+    const homebridge = api()
+    const platform = new SmartAutomationPlatform(log, {
+      smartAutomations: [
+        {
+          id: 'alarm',
+          name: 'alarm',
+          type: 'security-system',
+          uniqueIds: ['door'],
+          autoBypass: false,
+          enabled: true,
+        },
+      ],
+    }, homebridge)
+    const cached = new PlatformAccessory('alarm', 'smart-automation:alarm')
+    cached.context.securitySystemTargetState = 1
+    platform.configureAccessory(cached)
+    homebridge.handlers.didFinishLaunching()
+    await vi.waitFor(() => expect(cached.getService('SecuritySystem')).toBeDefined())
+    const security = cached.getService('SecuritySystem')
+    const target = security.getCharacteristic('SecuritySystemTargetState')
+    const current = security.getCharacteristic('SecuritySystemCurrentState')
+
+    await vi.waitFor(() => expect(current.value).toBe(1))
+    expect(target.value).toBe(1)
+  })
 })

@@ -136,4 +136,78 @@ describe('securitySystemRulesEngine', () => {
     expect(published.at(-1)).toBe(SECURITY_ALARM_TRIGGERED)
     engine.stop()
   })
+
+  it('refuses to arm with no resolved sensors, sets a fault and names the missing sensors', async () => {
+    const published: number[] = []
+    const faults: number[] = []
+    const log = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    }
+    const engine = new SecuritySystemRulesEngine(config, {
+      getServices: vi.fn(async () => []),
+    }, log)
+    engine.start(value => published.push(value), fault => faults.push(fault))
+
+    expect(await engine.setTargetState(1)).toBe(SECURITY_DISARMED)
+    expect(published.at(-1)).toBe(SECURITY_DISARMED)
+    expect(faults.at(-1)).toBe(1)
+    const warnings = log.warn.mock.calls.map(([m]) => m).join('\n')
+    expect(warnings).toContain('door')
+    expect(warnings).toContain('hall')
+    expect(warnings).toMatch(/rejected|refus/i)
+
+    // The fault stays until a sensor is found
+    await engine.tick()
+    expect(faults.at(-1)).toBe(1)
+    engine.stop()
+  })
+
+  it('warns at startup about configured sensors that were not found', async () => {
+    const log = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    }
+    const engine = new SecuritySystemRulesEngine(config, {
+      getServices: vi.fn(async () => [
+        sensor('ContactSensor', 'door', false),
+      ]),
+    }, log)
+    engine.start(() => undefined)
+    await vi.waitFor(() => expect(log.warn.mock.calls.some(([m]) => m.includes('hall'))).toBe(true))
+    engine.stop()
+  })
+
+  it('keeps a restored armed state with no sensors yet and monitors them once found', async () => {
+    const published: number[] = []
+    const faults: number[] = []
+    const door = sensor('ContactSensor', 'door', true)
+    let services: any[] = []
+    let changed: ((ids: ReadonlySet<string>) => void) | undefined
+    const log = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+    }
+    const engine = new SecuritySystemRulesEngine(config, {
+      getServices: vi.fn(async () => services),
+      onServicesChanged: vi.fn((listener) => {
+        changed = listener
+        return () => undefined
+      }),
+    }, log)
+    engine.start(value => published.push(value), fault => faults.push(fault))
+
+    expect(await engine.setTargetState(1, { restoring: true })).toBe(1)
+    expect(published.at(-1)).toBe(1)
+    expect(faults.at(-1)).toBe(0)
+    expect(log.warn.mock.calls.some(([m]) => m.includes('not been found yet'))).toBe(true)
+
+    services = [door]
+    changed!(new Set(['door']))
+    await vi.waitFor(() => expect(published.at(-1)).toBe(SECURITY_ALARM_TRIGGERED))
+    engine.stop()
+  })
 })

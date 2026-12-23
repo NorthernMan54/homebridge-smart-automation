@@ -331,9 +331,14 @@ export class SmartAutomationPlatform {
 
     this.monitors.push(engine)
     engine.start(publish, value => fault.updateValue(value))
-    const initialState = Number(accessory.context.securitySystemTargetState ?? SECURITY_DISARMED)
-    target.updateValue(initialState)
-    void engine.setTargetState(initialState)
+    // The engine always starts Disarmed, so show that on both characteristics
+    // until the saved state has been re-applied, then mirror the engine's answer.
+    const savedState = Number(accessory.context.securitySystemTargetState ?? SECURITY_DISARMED)
+    target.updateValue(SECURITY_DISARMED)
+    void engine.setTargetState(savedState, { restoring: true }).then((actualState) => {
+      accessory.context.securitySystemTargetState = actualState
+      target.updateValue(actualState)
+    })
   }
 
   /**

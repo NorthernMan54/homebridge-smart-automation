@@ -71,6 +71,8 @@ jobs:
       install_cmd: npm ci
 
   publish_github_release:
+    permissions:
+      contents: write # creates the tag and GitHub release
     needs: [publish_prod_release]
     runs-on: ubuntu-latest
     steps:
